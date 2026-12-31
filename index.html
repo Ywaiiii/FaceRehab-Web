@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>颜复 FaceRehab Web · 手机/电脑纯本地面部康复追踪</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%232e9b7f'/><circle cx='32' cy='32' r='18' fill='none' stroke='white' stroke-width='4'/><line x1='32' y1='14' x2='32' y2='50' stroke='white' stroke-width='3' stroke-dasharray='4 4'/></svg>" />
+  <link rel="stylesheet" href="./css/styles.css?v=20261231a" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2.5 2.5" opacity="0.85" />
+            <path d="M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2" />
+            <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+            <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">颜复 FaceRehab <span class="web-pill">网页免安装版</span></div>
+          <div class="brand-sub">手机 / 电脑点开即用 · 478 点对称分析 + 52 维肌肉与联带运动监测</div>
+        </div>
+      </div>
+      <div class="privacy-badge">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <rect x="4" y="11" width="16" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+        100% 本机浏览器运算 · 照片永不上传
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs no-print" role="tablist">
+    <button class="tab-btn active" data-tab="checkin" type="button">📸 今日打卡</button>
+    <button class="tab-btn" data-tab="trend" type="button">📈 康复趋势</button>
+    <button class="tab-btn" data-tab="compare" type="button">⚖️ 双日对比</button>
+    <button class="tab-btn" data-tab="report" type="button">📄 复诊记录单</button>
+  </nav>
+
+  <main class="container">
+    <div id="engine-banner" class="engine-banner loading no-print">
+      <div class="spinner" style="width:15px;height:15px;"></div>
+      <span>正在本地加载 AI 面部关键点引擎...</span>
+    </div>
+
+    <div class="disclaimer-bar no-print">
+      <span>ℹ️</span>
+      <span>温馨提示：本工具仅用于<strong>个人日常康复记录与视觉辅助参考</strong>，非医疗器械，不构成医疗诊断或治疗建议。所有数据均保存在当前设备浏览器本地，如有不适请及时就医。</span>
+    </div>
+
+    <!-- Tab 1: 今日打卡 -->
+    <section id="tab-checkin" class="tab-panel active">
+      <div class="card" style="margin-bottom: 18px;">
+        <div class="control-row" style="margin-bottom: 12px;">
+          <div class="seg-group" id="flow-mode-group">
+            <button class="seg-btn active" data-flow="guided" type="button">5 动作标准打卡</button>
+            <button class="seg-btn" data-flow="single" type="button">单张快测</button>
+          </div>
+          <span class="badge badge-good">⚡ 全功能本地秒出（含联带运动提醒）</span>
+        </div>
+
+        <div id="action-stepper" class="action-steps"></div>
+        <div id="action-tip" class="action-tip"></div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Left: Camera / Photo Input -->
+        <div class="card">
+          <div class="card-title">
+            <span>图像采集</span>
+            <span id="capture-status-badge" class="badge badge-info">等待采集</span>
+          </div>
+
+          <div class="input-actions">
+            <button id="btn-open-cam" class="btn btn-primary btn-sm" type="button">🎥 开启摄像头</button>
+            <button id="btn-upload-trigger" class="btn btn-secondary btn-sm" type="button">📁 拍照 / 选照片</button>
+            <input id="file-input" type="file" accept="image/*" class="hidden" />
+            <input id="mobile-cam-input" type="file" accept="image/*" capture="user" class="hidden" />
+          </div>
+
+          <div class="camera-stage" id="camera-stage">
+            <div class="stage-placeholder" id="stage-placeholder">
+              点击上方「开启摄像头」正对镜头拍照，或「拍照 / 选照片」直接调用手机相册/自拍，也可点选下方示例秒测
+            </div>
+            <video id="cam-video" class="mirrored hidden" autoplay playsinline muted></video>
+            <img id="preview-img" class="preview-img hidden" alt="预览" />
+            <div id="camera-guide" class="camera-guide hidden">
+              <div class="guide-oval">
+                <div class="guide-line-v"></div>
+                <div class="guide-line-h"></div>
+              </div>
+            </div>
+            <div id="countdown-overlay" class="countdown-overlay hidden">3</div>
+          </div>
+
+          <div id="camera-controls" class="camera-controls hidden">
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="btn-snap" class="btn btn-primary btn-sm" type="button">📸 倒计时 3 秒拍照</button>
+              <button id="btn-snap-now" class="btn btn-outline btn-sm" type="button">立即拍</button>
+              <button id="btn-close-cam" class="btn btn-outline btn-sm" type="button">关闭</button>
+            </div>
+            <label class="check-label">
+              <input id="chk-mirror" type="checkbox" checked />
+              镜像预览
+            </label>
+          </div>
+
+          <div style="margin-top: 14px;">
+            <div style="font-size: 12px; color: var(--muted); margin-bottom: 4px;">
+              快速体验（内置合成示例图，点击直接本地测算）：
+            </div>
+            <div id="sample-strip" class="sample-strip"></div>
+          </div>
+
+          <div id="loading-bar" class="loading-bar hidden">
+            <div class="spinner"></div>
+            <span id="loading-text">正在本地分析...</span>
+          </div>
+          <div id="error-box" class="error-box hidden"></div>
+        </div>
+
+        <!-- Right: Analysis Result -->
+        <div class="card">
+          <div class="card-title">
+            <span id="result-title">对称度分析结果</span>
+            <span id="result-elapsed" class="badge badge-info hidden"></span>
+          </div>
+
+          <div id="result-empty" class="empty-state">
+            完成拍照、选照片或点选示例图后，这里会立刻展示左右脸对称评分、五官高度差、对称标尺叠加图、联带运动提醒以及 12 组左右肌肉激活对比。
+          </div>
+
+          <div id="result-body" class="hidden">
+            <div class="score-hero">
+              <div class="gauge-wrap">
+                <svg viewBox="0 0 120 120">
+                  <circle cx="60" cy="60" r="50" fill="none" stroke="#e6efec" stroke-width="11" />
+                  <circle id="gauge-arc" cx="60" cy="60" r="50" fill="none" stroke="#2e9b7f" stroke-width="11"
+                          stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+                </svg>
+                <div class="gauge-center">
+                  <div id="gauge-num" class="gauge-num">--</div>
+                  <div class="gauge-lbl">对称参考分</div>
+                </div>
+              </div>
+              <div class="score-summary">
+                <h3 id="result-action-heading">自然放松</h3>
+                <p id="result-hint-text"></p>
+                <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;" id="result-badges"></div>
+              </div>
+            </div>
+
+            <div id="region-bars" class="region-bars"></div>
+            <div id="metrics-grid" class="metrics-grid"></div>
+
+            <div style="margin-bottom: 14px;">
+              <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">
+                对称标尺叠加图（绿=较均衡 / 琥珀=轻度差异 / 珊瑚=差异明显）
+              </div>
+              <img id="overlay-result" class="overlay-result" alt="对称标尺叠加图" />
+            </div>
+
+            <!-- Synkinesis & 12-pair bilateral muscle channels -->
+            <div id="synkinesis-box" class="syn-box clean"></div>
+
+            <div style="margin-top: 16px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+                <span style="font-size:13px; font-weight:700;">左右肌肉激活对比（12 组通道）</span>
+                <span style="font-size:11px; color:var(--muted);">
+                  <span style="color:#2e9b7f; font-weight:700;">■ 本人左</span> ·
+                  <span style="color:#e59352; font-weight:700;">■ 本人右</span>
+                </span>
+              </div>
+              <div id="oxr-list" class="oxr-list"></div>
+            </div>
+          </div>
+
+          <!-- Save Bar -->
+          <div id="save-bar" class="save-bar hidden">
+            <div class="save-inputs">
+              <select id="sel-affected-side" title="可选记录观察侧">
+                <option value="unknown">未标注观察侧</option>
+                <option value="left">关注本人左侧</option>
+                <option value="right">关注本人右侧</option>
+              </select>
+              <input id="input-note" type="text" placeholder="今日备注（如：热敷后练习 / 闭眼轻松一点）" style="flex:1; min-width:160px;" />
+              <label class="check-label" title="勾选后仅保存分数与曲线，不保存任何面部照片">
+                <input id="chk-privacy-no-photo" type="checkbox" />
+                隐私无图模式（只存分数）
+              </label>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="btn-next-action" class="btn btn-secondary hidden" type="button">下一个动作 →</button>
+              <button id="btn-save-session" class="btn btn-primary" type="button">💾 保存到康复记录</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: 康复趋势 -->
+    <section id="tab-trend" class="tab-panel">
+      <div class="card" style="margin-bottom: 18px;">
+        <div class="card-title">
+          <span>恢复趋势曲线</span>
+          <span id="trend-count" class="badge badge-info">0 次记录</span>
+        </div>
+        <div id="trend-legend" class="chart-legend"></div>
+        <div id="trend-chart-box" class="chart-box">
+          <div class="empty-state">保存至少 1 次打卡记录后，这里会自动绘制你的对称参考分变化曲线。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>历史打卡记录（存在本机浏览器）</span>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btn-export-backup" class="btn btn-outline btn-sm" type="button">📤 导出备份</button>
+            <button id="btn-import-backup" class="btn btn-outline btn-sm" type="button">📥 恢复备份</button>
+            <input id="backup-file-input" type="file" accept=".json,application/json" class="hidden" />
+          </div>
+        </div>
+        <div id="history-list" class="history-list">
+          <div class="empty-state">暂无记录</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: 双日对比 -->
+    <section id="tab-compare" class="tab-panel">
+      <div class="card">
+        <div class="card-title">双日同屏对比</div>
+        <div class="control-row">
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label style="font-size:13px; font-weight:600;">较早记录：</label>
+            <select id="cmp-sel-a"></select>
+            <span style="color:var(--muted);">VS</span>
+            <label style="font-size:13px; font-weight:600;">较新记录：</label>
+            <select id="cmp-sel-b"></select>
+          </div>
+        </div>
+        <div id="compare-body">
+          <div class="empty-state">需要至少 2 条打卡记录才能进行双日对比。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: 复诊记录单 -->
+    <section id="tab-report" class="tab-panel">
+      <div class="no-print" style="max-width:900px; margin:0 auto 14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div style="font-size:13px; color:var(--muted);">
+          📱 手机用户建议点「生成复诊长图」长按保存相册；💻 电脑用户可直接打印 / 另存 PDF。
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="btn-poster-report" class="btn btn-secondary" type="button" disabled>🖼️ 生成复诊长图（手机保存）</button>
+          <button id="btn-print-report" class="btn btn-primary" type="button" disabled>🖨️ 打印 / 另存为 PDF</button>
+        </div>
+      </div>
+      <div id="report-sheet" class="report-sheet">
+        <div class="empty-state">暂无打卡记录，保存记录后自动生成复诊记录单。</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile / WeChat Friendly Report Poster Preview Modal -->
+  <div id="poster-modal" class="poster-modal-backdrop no-print">
+    <div class="poster-modal-box">
+      <div class="card-title" style="margin-bottom:8px;">
+        <span>🖼️ 复诊记录单长图已生成</span>
+        <button id="poster-close-btn" class="btn btn-outline btn-sm" type="button">✕ 关闭</button>
+      </div>
+      <p style="margin:0 0 10px; font-size:12.5px; color:var(--muted);">
+        📱 手机 / 微信端请<strong>长按下方图片</strong>保存到相册；电脑端可直接点击下方下载。
+      </p>
+      <div class="poster-scroll">
+        <img id="poster-preview-img" alt="复诊记录单长图" />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+        <button id="poster-close-btn2" class="btn btn-outline btn-sm" type="button">返回</button>
+        <a id="poster-download-btn" class="btn btn-primary btn-sm" href="#" download="facerehab-report.png">⬇️ 下载高清 PNG</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="./js/app.js?v=20261231a"></script>
+</body>
+</html>
