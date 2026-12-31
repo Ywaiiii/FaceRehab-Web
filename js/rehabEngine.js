@@ -1,12 +1,26 @@
 // 颜复 FaceRehab Web — 100% Browser-Local 478-Point Symmetry & 52-Channel Muscle Engine
-// Zero external CDN dependencies; runs completely offline after initial model load.
+// Zero external CDN dependencies; supports 4-route mirror failover, IndexedDB caching & offline import.
 import { FilesetResolver, FaceLandmarker } from "../vendor/mediapipe/vision_bundle.mjs";
+import {
+  loadEngineAssets,
+  requestNextMirrorRoute,
+  cancelActiveDownload,
+  importEngineFiles,
+  TOTAL_EXPECTED_BYTES,
+} from "./engineLoader.js?v=20261231c";
+
+export {
+  requestNextMirrorRoute,
+  cancelActiveDownload,
+  importEngineFiles,
+  TOTAL_EXPECTED_BYTES,
+};
 
 const WASM_PATH = "./vendor/mediapipe/wasm";
 const MODEL_PATH = "./vendor/mediapipe/face_landmarker.task";
 
-let _visionPromise = null;
 let _landmarkerPromise = null;
+let _lastFromCache = false;
 
 export const ACTIONS = [
   { key: "rest", name: "自然放松", tip: "正对镜头，面部完全放松，双目平视，嘴唇自然轻闭。" },
@@ -105,18 +119,36 @@ const CONTOUR_CHAINS = [
   [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185, 61],
 ];
 
-async function getVision() {
-  if (!_visionPromise) {
-    _visionPromise = FilesetResolver.forVisionTasks(WASM_PATH);
-  }
-  return _visionPromise;
+export function resetEngineState() {
+  _landmarkerPromise = null;
 }
 
-export async function ensureEngineReady() {
+export function wasEngineLoadedFromCache() {
+  return _lastFromCache;
+}
+
+async function createLandmarkerWithFallback(vision, modelBytes, baseOpts) {
+  try {
+    return await FaceLandmarker.createFromOptions(vision, {
+      ...baseOpts,
+      baseOptions: { modelAssetBuffer: modelBytes.slice(), delegate: "GPU" },
+    });
+  } catch (_gpuErr) {
+    // Guaranteed CPU/WASM fallback for iPhone Safari, WeChat webview, and older Android
+    return await FaceLandmarker.createFromOptions(vision, {
+      ...baseOpts,
+      baseOptions: { modelAssetBuffer: modelBytes.slice(), delegate: "CPU" },
+    });
+  }
+}
+
+export async function ensureEngineReady(onProgress = () => {}) {
   if (!_landmarkerPromise) {
     _landmarkerPromise = (async () => {
-      const vision = await getVision();
-      const opts = {
+      const { wasmJsBytes, wasmBinBytes, modelBytes, fromCache } = await loadEngineAssets(onProgress);
+      _lastFromCache = fromCache;
+
+      const baseOpts = {
         runningMode: "IMAGE",
         numFaces: 1,
         minFaceDetectionConfidence: 0.25,
@@ -124,17 +156,36 @@ export async function ensureEngineReady() {
         outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: false,
       };
+
+      const wasmLoaderUrl = URL.createObjectURL(new Blob([wasmJsBytes], { type: "text/javascript" }));
+      const wasmBinaryUrl = URL.createObjectURL(new Blob([wasmBinBytes], { type: "application/wasm" }));
+
       try {
-        return await FaceLandmarker.createFromOptions(vision, {
-          ...opts,
-          baseOptions: { modelAssetPath: MODEL_PATH, delegate: "GPU" },
-        });
-      } catch (_gpuErr) {
-        // Guaranteed CPU/WASM fallback for iPhone Safari, WeChat webview, and older Android
-        return await FaceLandmarker.createFromOptions(vision, {
-          ...opts,
-          baseOptions: { modelAssetPath: MODEL_PATH, delegate: "CPU" },
-        });
+        const blobVision = {
+          wasmLoaderPath: wasmLoaderUrl,
+          wasmBinaryPath: wasmBinaryUrl,
+        };
+        const lm = await createLandmarkerWithFallback(blobVision, modelBytes, baseOpts);
+        onProgress({ stage: "ready", percent: 100, fromCache });
+        return lm;
+      } catch (_blobErr) {
+        // Ultra-safe fallback if a strict WebView blocks blob: <script> loading
+        const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
+        try {
+          const lm = await createLandmarkerWithFallback(vision, modelBytes, baseOpts);
+          onProgress({ stage: "ready", percent: 100, fromCache });
+          return lm;
+        } catch (_bufErr) {
+          const lm = await FaceLandmarker.createFromOptions(vision, {
+            ...baseOpts,
+            baseOptions: { modelAssetPath: MODEL_PATH, delegate: "CPU" },
+          });
+          onProgress({ stage: "ready", percent: 100, fromCache });
+          return lm;
+        }
+      } finally {
+        URL.revokeObjectURL(wasmLoaderUrl);
+        URL.revokeObjectURL(wasmBinaryUrl);
       }
     })().catch((err) => {
       _landmarkerPromise = null;

@@ -3,17 +3,23 @@ import {
   ACTIONS,
   REGION_META,
   ensureEngineReady,
+  resetEngineState,
+  wasEngineLoadedFromCache,
+  requestNextMirrorRoute,
+  cancelActiveDownload,
+  importEngineFiles,
+  TOTAL_EXPECTED_BYTES,
   loadImageToCanvas,
   analyzeFaceRehab,
-} from "./rehabEngine.js?v=20261231b";
+} from "./rehabEngine.js?v=20261231c";
 import {
   listSessions,
   buildTrendFromSessions,
   saveSession,
   deleteSession,
   importSessions,
-} from "./storage.js?v=20261231b";
-import { generateReportPoster } from "./reportPoster.js?v=20261231b";
+} from "./storage.js?v=20261231c";
+import { generateReportPoster } from "./reportPoster.js?v=20261231c";
 
 const SERIES_META = [
   { key: "overall", label: "综合分", color: "#1f7a62", width: 3 },
@@ -87,13 +93,140 @@ function escapeHtml(str) {
     .replaceAll('"', "&quot;");
 }
 
-function setEngineBanner(type, text) {
-  const el = $("engine-banner");
-  el.className = `engine-banner ${type}`;
-  el.innerHTML =
-    type === "loading"
-      ? `<div class="spinner" style="width:15px;height:15px;"></div><span>${escapeHtml(text)}</span>`
-      : `<span>${escapeHtml(text)}</span>`;
+function fmtMB(bytes) {
+  return (Math.max(0, bytes) / (1024 * 1024)).toFixed(1);
+}
+
+function fmtSpeed(bps) {
+  if (!bps || bps <= 0) return "";
+  if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(2)} MB/s`;
+  return `${Math.max(1, Math.round(bps / 1024))} KB/s`;
+}
+
+function bindEngineActionButtons() {
+  const switchBtn = $("btn-switch-route");
+  if (switchBtn) {
+    switchBtn.addEventListener("click", () => {
+      showToast("正在切换到下一条国内加速线路...");
+      requestNextMirrorRoute();
+    });
+  }
+  const importBtn = $("btn-import-engine");
+  if (importBtn) {
+    importBtn.addEventListener("click", () => $("engine-file-input").click());
+  }
+  const retryBtn = $("btn-retry-engine");
+  if (retryBtn) {
+    retryBtn.addEventListener("click", () => initEngineWithRetry(2));
+  }
+}
+
+function renderEngineLoading({
+  percent = 0,
+  loadedBytes = 0,
+  totalBytes = TOTAL_EXPECTED_BYTES,
+  speedBps = 0,
+  routeName = "站内主线路",
+  routeIndex = 1,
+  routeCount = 4,
+  fileLabel = "AI 引擎组件",
+  stage = "downloading",
+  fromCache = false,
+  customTitle = "",
+} = {}) {
+  const banner = $("engine-banner");
+  const pct = Math.max(0, Math.min(100, Math.round(percent)));
+  const titleText =
+    customTitle ||
+    (stage === "initializing"
+      ? fromCache
+        ? "已命中本机离线缓存，正在秒速唤醒 AI 引擎..."
+        : "下载完成，正在本机初始化 478 点 AI 引擎..."
+      : `正在下载本地 AI 引擎（${fileLabel} · ${routeName} ${routeIndex}/${routeCount}）`);
+
+  const speedText = fmtSpeed(speedBps);
+  const leftMeta =
+    stage === "initializing"
+      ? `${pct}% · 正在编译 WebAssembly 与加载模型`
+      : `${pct}% · ${fmtMB(loadedBytes)} / ${fmtMB(totalBytes)} MB${speedText ? ` · ${speedText}` : ""}`;
+
+  const rightMeta = fromCache ? "⚡ 0 流量本机缓存" : "首次缓存后断网可用 · 照片绝不上传";
+  const showSwitch = stage === "downloading" && !fromCache;
+
+  // Mount loading skeleton once so progress bar animation stays smooth & buttons stay clickable
+  if (banner.dataset.mode !== "loading" || !$("engine-progress-fill")) {
+    banner.dataset.mode = "loading";
+    banner.className = "engine-banner loading no-print";
+    banner.innerHTML = `
+      <div class="engine-top-row">
+        <div class="engine-status-left">
+          <div class="spinner" style="width:15px;height:15px;flex-shrink:0;"></div>
+          <span id="engine-status-text"></span>
+        </div>
+        <div class="engine-actions">
+          <button id="btn-switch-route" class="btn btn-outline btn-xs" type="button" title="当前线路较慢时可立即切下一条镜像">⚡ 换线路</button>
+          <button id="btn-import-engine" class="btn btn-outline btn-xs" type="button" title="若网络受限，可直接导入微信收到的离线引擎包">📂 导入离线包</button>
+        </div>
+      </div>
+      <div class="engine-progress-wrap">
+        <div class="engine-progress-track">
+          <div id="engine-progress-fill" class="engine-progress-fill" style="width:2%;"></div>
+        </div>
+        <div class="engine-progress-meta">
+          <span id="engine-meta-left"></span>
+          <span id="engine-meta-right"></span>
+        </div>
+      </div>
+    `;
+    bindEngineActionButtons();
+  }
+
+  $("engine-status-text").textContent = titleText;
+  $("engine-progress-fill").style.width = `${Math.max(2, pct)}%`;
+  $("engine-meta-left").textContent = leftMeta;
+  $("engine-meta-right").textContent = rightMeta;
+  $("btn-switch-route").classList.toggle("hidden", !showSwitch);
+}
+
+function renderEngineReady(fromCache = false) {
+  const banner = $("engine-banner");
+  banner.dataset.mode = "ready";
+  banner.className = "engine-banner ready no-print";
+  const cacheHint = fromCache
+    ? "已从本机离线缓存秒速启动"
+    : "已缓存至本机浏览器，下次断网秒开";
+  banner.innerHTML = `
+    <div class="engine-top-row">
+      <div class="engine-status-left">
+        <span>✅ 本地 AI 引擎就绪（478 点对称 + 52 维肌肉与联带监测 · ${cacheHint} · 照片绝不上传）</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderEngineError(errMsg) {
+  const banner = $("engine-banner");
+  banner.dataset.mode = "error";
+  banner.className = "engine-banner error no-print";
+  banner.innerHTML = `
+    <div class="engine-top-row">
+      <div class="engine-status-left">
+        <span>⚠️ AI 引擎在线下载未完成（已自动保存已完成组件，不会重复浪费流量）</span>
+      </div>
+      <div class="engine-actions">
+        <button id="btn-retry-engine" class="btn btn-primary btn-xs" type="button">🔄 继续重试</button>
+        <button id="btn-import-engine" class="btn btn-outline btn-xs" type="button">📂 导入离线引擎包（零网速）</button>
+      </div>
+    </div>
+    <div class="engine-error-tips">
+      <div><strong>兜底办法：</strong></div>
+      <div>1. 点上方「🔄 继续重试」，或切换手机 4G/5G 与 Wi-Fi 后重试（支持站内 + 3 条国内镜像自动切换）；</div>
+      <div>2. <strong>完全免下载兜底：</strong>让朋友微信发你 <code>FaceRehab_Web_离线引擎包.zip</code>（17 MB），点上方「📂 导入离线引擎包」选中即可永久缓存离线使用；</div>
+      <div>3. 电脑用户也可直接使用「颜复轻量绿色版」完全免网运行。</div>
+      <div style="margin-top:4px; opacity:0.8;">详情：${escapeHtml(errMsg)}</div>
+    </div>
+  `;
+  bindEngineActionButtons();
 }
 
 // --- Tabs ---
@@ -803,29 +936,69 @@ $("poster-modal").addEventListener("click", (e) => {
   if (e.target === $("poster-modal")) closePoster();
 });
 
-async function initEngineWithRetry(maxAttempts = 3) {
+// --- Manual Offline Engine Import (Zero-Network Escape Hatch) ---
+$("engine-file-input").addEventListener("change", async (e) => {
+  const files = e.target.files;
+  if (!files || !files.length) return;
+  try {
+    cancelActiveDownload();
+    resetEngineState();
+    renderEngineLoading({
+      stage: "initializing",
+      percent: 60,
+      fromCache: true,
+      customTitle: "正在解析并校验离线 AI 引擎包，请稍候...",
+    });
+    const res = await importEngineFiles(files);
+    if (!res.complete) {
+      showToast(`已导入 ${res.importedCount} 个组件，还缺少：${res.missingLabels.join("、")}`);
+      renderEngineError(`已保存 ${res.importedCount} 个组件，请继续选择缺少的组件：${res.missingLabels.join("、")}`);
+      return;
+    }
+    showToast("离线引擎包导入成功！正在本机离线启动...");
+    await initEngineWithRetry(1);
+  } catch (err) {
+    renderEngineError(err.message || String(err));
+    showToast("导入未成功，请确认文件是否正确");
+  } finally {
+    e.target.value = "";
+  }
+});
+
+let _engineInitSeq = 0;
+
+async function initEngineWithRetry(maxAttempts = 2) {
+  const seq = ++_engineInitSeq;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    setEngineBanner(
-      "loading",
-      attempt === 1
-        ? "正在本地加载 AI 面部关键点引擎（约 17 MB，首次加载后断网可用、照片绝不上传）..."
-        : `网络波动，正在自动重试加载 AI 引擎（第 ${attempt}/${maxAttempts} 次）...`
-    );
+    if (seq !== _engineInitSeq) return;
+    renderEngineLoading({
+      percent: attempt === 1 ? 2 : 5,
+      stage: "downloading",
+      customTitle:
+        attempt === 1
+          ? "正在检测本机缓存并加载 AI 面部关键点引擎（约 17.1 MB）..."
+          : `正在进行第 ${attempt}/${maxAttempts} 轮多线路重试（已完成部分自动跳过）...`,
+    });
     try {
-      await ensureEngineReady();
+      await ensureEngineReady((prog) => {
+        if (seq !== _engineInitSeq) return;
+        if (prog.stage === "ready") {
+          renderEngineReady(prog.fromCache);
+        } else {
+          renderEngineLoading(prog);
+        }
+      });
+      if (seq !== _engineInitSeq) return;
       state.engineReady = true;
-      setEngineBanner("ready", "✅ 本地 AI 引擎就绪（478 点对称分析 + 52 维肌肉与联带运动监测）· 照片绝不上传");
+      renderEngineReady(wasEngineLoadedFromCache());
       return;
     } catch (err) {
+      if (err?.cancelled || seq !== _engineInitSeq) return;
       if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 1200 * attempt));
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
         continue;
       }
-      const el = $("engine-banner");
-      el.className = "engine-banner error";
-      el.innerHTML = `<span>⚠️ AI 引擎加载受网络波动影响（${escapeHtml(err.message || err)}）</span><button id="btn-retry-engine" class="btn btn-outline btn-sm" type="button" style="margin-left:auto;">🔄 重试加载</button>`;
-      const retryBtn = $("btn-retry-engine");
-      if (retryBtn) retryBtn.addEventListener("click", () => initEngineWithRetry(3));
+      renderEngineError(err.message || String(err));
     }
   }
 }
@@ -835,7 +1008,7 @@ async function boot() {
   renderStepper();
   renderSamples();
   await refreshSessions();
-  await initEngineWithRetry(3);
+  await initEngineWithRetry(2);
 }
 
 boot();
