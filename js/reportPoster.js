@@ -1,6 +1,6 @@
 // High-DPI Mobile & WeChat-Friendly Doctor Visit Report Poster Generator (1080px PNG)
 // Renders a crisp clinical summary image inside a preview modal so mobile users can long-press to save!
-import { REGION_META } from "./rehabEngine.js?v=20261231a";
+import { REGION_META } from "./rehabEngine.js?v=20261231b";
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();

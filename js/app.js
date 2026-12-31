@@ -5,15 +5,15 @@ import {
   ensureEngineReady,
   loadImageToCanvas,
   analyzeFaceRehab,
-} from "./rehabEngine.js?v=20261231a";
+} from "./rehabEngine.js?v=20261231b";
 import {
   listSessions,
   buildTrendFromSessions,
   saveSession,
   deleteSession,
   importSessions,
-} from "./storage.js?v=20261231a";
-import { generateReportPoster } from "./reportPoster.js?v=20261231a";
+} from "./storage.js?v=20261231b";
+import { generateReportPoster } from "./reportPoster.js?v=20261231b";
 
 const SERIES_META = [
   { key: "overall", label: "综合分", color: "#1f7a62", width: 3 },
@@ -803,20 +803,39 @@ $("poster-modal").addEventListener("click", (e) => {
   if (e.target === $("poster-modal")) closePoster();
 });
 
+async function initEngineWithRetry(maxAttempts = 3) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    setEngineBanner(
+      "loading",
+      attempt === 1
+        ? "正在本地加载 AI 面部关键点引擎（约 17 MB，首次加载后断网可用、照片绝不上传）..."
+        : `网络波动，正在自动重试加载 AI 引擎（第 ${attempt}/${maxAttempts} 次）...`
+    );
+    try {
+      await ensureEngineReady();
+      state.engineReady = true;
+      setEngineBanner("ready", "✅ 本地 AI 引擎就绪（478 点对称分析 + 52 维肌肉与联带运动监测）· 照片绝不上传");
+      return;
+    } catch (err) {
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1200 * attempt));
+        continue;
+      }
+      const el = $("engine-banner");
+      el.className = "engine-banner error";
+      el.innerHTML = `<span>⚠️ AI 引擎加载受网络波动影响（${escapeHtml(err.message || err)}）</span><button id="btn-retry-engine" class="btn btn-outline btn-sm" type="button" style="margin-left:auto;">🔄 重试加载</button>`;
+      const retryBtn = $("btn-retry-engine");
+      if (retryBtn) retryBtn.addEventListener("click", () => initEngineWithRetry(3));
+    }
+  }
+}
+
 // --- Boot ---
 async function boot() {
   renderStepper();
   renderSamples();
   await refreshSessions();
-
-  setEngineBanner("loading", "正在本地加载 AI 面部关键点引擎（零上传，首次约需 2–4 秒，加载后断网可用）...");
-  try {
-    await ensureEngineReady();
-    state.engineReady = true;
-    setEngineBanner("ready", "✅ 本地 AI 引擎就绪（478 点对称分析 + 52 维肌肉与联带运动监测）· 照片绝不上传");
-  } catch (err) {
-    setEngineBanner("error", "⚠️ AI 引擎加载失败，请刷新页面重试：" + (err.message || err));
-  }
+  await initEngineWithRetry(3);
 }
 
 boot();
